@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --nv-bg: #050814;
+  --nv-surface: rgba(10, 15, 32, 0.78);
+  --nv-border: rgba(56, 189, 248, 0.22);
+  --nv-accent: #38bdf8;
+  --nv-accent-strong: #00f0ff;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--nv-bg);
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Subtle custom scrollbars inside HUD drawers/modals */
+.nv-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.nv-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.4);
+}
+
+.nv-scroll::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.35);
+  border-radius: 9999px;
+}
+
+.nv-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.6);
+}
