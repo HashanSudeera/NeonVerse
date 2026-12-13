@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { CameraControls, useGLTF } from '@react-three/drei';
+import { CameraControls, CameraControlsImpl, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { CAMERA_PRESETS, MOVIES, parseSeatName } from '../data/movies';
 import { getShowtimeKey, useBookingStore } from '../store/useBookingStore';
@@ -106,11 +106,40 @@ function applySeatMaterials(seatMap, variants, bookedSet, selectedSet, hoveredSe
   });
 }
 
+function configureFreeControls(controls) {
+  controls.minDistance = 0.25;
+  controls.maxDistance = 20.5;
+  controls.minPolarAngle = 0.2;
+  controls.maxPolarAngle = Math.PI * 0.58;
+  controls.azimuthRotateSpeed = 1.0;
+  controls.polarRotateSpeed = 1.0;
+  controls.mouseButtons.left = CameraControlsImpl.ACTION.ROTATE;
+  controls.mouseButtons.right = CameraControlsImpl.ACTION.TRUCK;
+  controls.mouseButtons.wheel = CameraControlsImpl.ACTION.DOLLY;
+  controls.touches.two = CameraControlsImpl.ACTION.TOUCH_DOLLY_TRUCK;
+}
+
+function configureLockedPovControls(controls) {
+  controls.minDistance = 0.02;
+  controls.maxDistance = 0.02;
+  controls.minPolarAngle = 0.65;
+  controls.maxPolarAngle = Math.PI * 0.68;
+  controls.azimuthRotateSpeed = 0.55;
+  controls.polarRotateSpeed = 0.45;
+  controls.mouseButtons.left = CameraControlsImpl.ACTION.ROTATE;
+  controls.mouseButtons.right = CameraControlsImpl.ACTION.NONE;
+  controls.mouseButtons.wheel = CameraControlsImpl.ACTION.NONE;
+  controls.touches.two = CameraControlsImpl.ACTION.NONE;
+}
+
 export default function CinemaHall() {
   const { scene } = useGLTF(MODEL_URL);
   const controlsRef = useRef(null);
   const seatMeshesRef = useRef(new Map());
   const variantsRef = useRef(null);
+  const wasLockedRef = useRef(false);
+  const isFirstMountRef = useRef(true);
+  const lastCenterTriggerRef = useRef(0);
 
   const selectedMovieId = useBookingStore((s) => s.selectedMovieId);
   const selectedShowtime = useBookingStore((s) => s.selectedShowtime);
@@ -118,8 +147,10 @@ export default function CinemaHall() {
   const bookedByShowtime = useBookingStore((s) => s.bookedByShowtime);
   const hoveredSeat = useBookingStore((s) => s.hoveredSeat);
   const activePovSeat = useBookingStore((s) => s.activePovSeat);
+  const povLocked = useBookingStore((s) => s.povLocked);
   const cameraPreset = useBookingStore((s) => s.cameraPreset);
   const cameraTrigger = useBookingStore((s) => s.cameraTrigger);
+  const centerPovTrigger = useBookingStore((s) => s.centerPovTrigger);
 
   const registerSeats = useBookingStore((s) => s.registerSeats);
   const toggleSeat = useBookingStore((s) => s.toggleSeat);
@@ -229,26 +260,110 @@ export default function CinemaHall() {
     controls.boundaryEnclosesCamera = true;
     controls.setBoundary(HALL_BOUNDARY);
     controls.smoothTime = 0.55;
+    configureFreeControls(controls);
   }, []);
 
-  // Smooth camera transitions for Seat POV and camera presets
+  // Smooth camera transitions for Locked Seat POV, Free Mode unlock, and presets
   useEffect(() => {
     const controls = controlsRef.current;
-    if (!controls) return;
+    if (!controls) return undefined;
 
-    if (activePovSeat) {
+    let cancelled = false;
+    const isFirstMount = isFirstMountRef.current;
+    isFirstMountRef.current = false;
+
+    if (activePovSeat && povLocked) {
+      const alreadyLockedInPov = wasLockedRef.current;
+      wasLockedRef.current = true;
       const [x, y, z] = activePovSeat.position;
       // Seated adult eye level (~1.12m above chair base, slightly forward of headrest)
-      controls.setLookAt(
-        x,
-        y + 1.12,
-        z - 0.14,
-        SCREEN_TARGET[0],
-        SCREEN_TARGET[1],
-        SCREEN_TARGET[2],
-        true,
-      );
+      const eye = new THREE.Vector3(x, y + 1.12, z - 0.14);
+
+      if (alreadyLockedInPov) {
+        // Already in Locked Seat POV: slide smoothly to the new chair WITHOUT rotating the camera
+        const curPos = new THREE.Vector3();
+        const curTgt = new THREE.Vector3();
+        controls.getPosition(curPos);
+        controls.getTarget(curTgt);
+        const forward = curTgt.sub(curPos);
+        if (forward.lengthSq() < 1e-8) {
+          forward.set(0, 0, -1);
+        } else {
+          forward.normalize();
+        }
+        const nextPivot = eye.clone().addScaledVector(forward, 0.02);
+
+        configureLockedPovControls(controls);
+        controls.setLookAt(
+          eye.x,
+          eye.y,
+          eye.z,
+          nextPivot.x,
+          nextPivot.y,
+          nextPivot.z,
+          true,
+        );
+      } else {
+        // Flying in from Overview or Free Mode: sweep to seat facing the IMAX screen, then lock
+        const screenTarget = new THREE.Vector3(...SCREEN_TARGET);
+        const dir = screenTarget.clone().sub(eye).normalize();
+        const pivot = eye.clone().addScaledVector(dir, 0.02);
+
+        controls.minDistance = 0.02;
+        controls.maxDistance = 22;
+        controls.minPolarAngle = 0.2;
+        controls.maxPolarAngle = Math.PI * 0.68;
+        controls.mouseButtons.right = CameraControlsImpl.ACTION.NONE;
+        controls.mouseButtons.wheel = CameraControlsImpl.ACTION.NONE;
+        controls.touches.two = CameraControlsImpl.ACTION.NONE;
+
+        controls
+          .setLookAt(
+            eye.x,
+            eye.y,
+            eye.z,
+            screenTarget.x,
+            screenTarget.y,
+            screenTarget.z,
+            true,
+          )
+          .then(() => {
+            if (cancelled) return;
+            // Lock camera position at seat eye point for in-place left/right/up/down look-around
+            configureLockedPovControls(controls);
+            controls.setLookAt(eye.x, eye.y, eye.z, pivot.x, pivot.y, pivot.z, false);
+          });
+      }
+    } else if (activePovSeat && !povLocked) {
+      // Unlocked from Locked Seat POV into Free Mode without moving camera
+      const wasLocked = wasLockedRef.current;
+      wasLockedRef.current = false;
+      configureFreeControls(controls);
+
+      if (wasLocked) {
+        const pos = new THREE.Vector3();
+        const tgt = new THREE.Vector3();
+        controls.getPosition(pos);
+        controls.getTarget(tgt);
+        const forward = tgt.sub(pos).normalize();
+        if (forward.lengthSq() < 0.0001) forward.set(0, 0, -1);
+        const freeTarget = pos
+          .clone()
+          .addScaledVector(forward, 3.0)
+          .clamp(HALL_BOUNDARY.min, HALL_BOUNDARY.max);
+        controls.setLookAt(
+          pos.x,
+          pos.y,
+          pos.z,
+          freeTarget.x,
+          freeTarget.y,
+          freeTarget.z,
+          false,
+        );
+      }
     } else {
+      wasLockedRef.current = false;
+      configureFreeControls(controls);
       const preset = CAMERA_PRESETS[cameraPreset] || CAMERA_PRESETS.overview;
       controls.setLookAt(
         preset.position[0],
@@ -257,13 +372,39 @@ export default function CinemaHall() {
         preset.target[0],
         preset.target[1],
         preset.target[2],
-        true,
+        !isFirstMount,
       );
     }
-  }, [activePovSeat, cameraPreset, cameraTrigger]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activePovSeat, povLocked, cameraPreset, cameraTrigger]);
+
+  // Re-center locked POV view straight toward the IMAX screen when requested
+  useEffect(() => {
+    if (centerPovTrigger === 0 || centerPovTrigger === lastCenterTriggerRef.current) {
+      return;
+    }
+    lastCenterTriggerRef.current = centerPovTrigger;
+    const controls = controlsRef.current;
+    if (!controls || !activePovSeat || !povLocked) return;
+    const [x, y, z] = activePovSeat.position;
+    const eye = new THREE.Vector3(x, y + 1.12, z - 0.14);
+    const dir = new THREE.Vector3(...SCREEN_TARGET).sub(eye).normalize();
+    const pivot = eye.clone().addScaledVector(dir, 0.02);
+    configureLockedPovControls(controls);
+    controls.setLookAt(eye.x, eye.y, eye.z, pivot.x, pivot.y, pivot.z, true);
+  }, [centerPovTrigger, activePovSeat, povLocked]);
 
   const handlePointerMove = (e) => {
     e.stopPropagation();
+    if (
+      controlsRef.current &&
+      controlsRef.current.currentAction !== CameraControlsImpl.ACTION.NONE
+    ) {
+      return;
+    }
     const seatObj = findSeatObject(e.object);
     const nextId = seatObj ? seatObj.name : null;
     if (nextId !== hoveredSeat) {
@@ -295,10 +436,6 @@ export default function CinemaHall() {
       <CameraControls
         ref={controlsRef}
         makeDefault
-        minDistance={1.2}
-        maxDistance={20.5}
-        minPolarAngle={0.2}
-        maxPolarAngle={Math.PI * 0.58}
         dollySpeed={0.85}
         truckSpeed={0.8}
       />

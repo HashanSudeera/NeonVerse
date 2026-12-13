@@ -64,8 +64,10 @@ export const useBookingStore = create((set, get) => ({
   lastBooking: null,
 
   activePovSeat: null, // { name, position }
+  povLocked: false,
   cameraPreset: 'overview',
   cameraTrigger: 0,
+  centerPovTrigger: 0,
 
   hoveredSeat: null,
   autoPovOnSelect: false,
@@ -121,7 +123,8 @@ export const useBookingStore = create((set, get) => ({
 
   setSeatMapOpen: (open) => set({ seatMapOpen: open }),
 
-  setCheckoutOpen: (open) => set({ checkoutOpen: open }),
+  setCheckoutOpen: (open) =>
+    set(open ? { checkoutOpen: true, lastBooking: null } : { checkoutOpen: false }),
 
   clearLastBooking: () => set({ lastBooking: null }),
 
@@ -157,6 +160,8 @@ export const useBookingStore = create((set, get) => ({
     // Only fly to POV on NEW selection when autoPovOnSelect is enabled; never fly on deselection!
     if (!exists && state.autoPovOnSelect) {
       updates.activePovSeat = { name: seatId, position: seat.position };
+      updates.povLocked = true;
+      updates.cameraTrigger = state.cameraTrigger + 1;
     }
 
     set(updates);
@@ -169,9 +174,22 @@ export const useBookingStore = create((set, get) => ({
     if (!seat) return;
     set((state) => ({
       activePovSeat: { name: seat.id, position: seat.position },
+      povLocked: true,
       cameraTrigger: state.cameraTrigger + 1,
     }));
   },
+
+  unlockPov: () => {
+    const state = get();
+    if (!state.povLocked) return;
+    set({ povLocked: false });
+    state.showToast('Free Mode unlocked — drag to orbit, right-drag to pan, scroll to zoom.', 'info');
+  },
+
+  centerPovScreen: () =>
+    set((state) => ({
+      centerPovTrigger: state.centerPovTrigger + 1,
+    })),
 
   stepSeatPov: (direction) => {
     const state = get();
@@ -186,15 +204,17 @@ export const useBookingStore = create((set, get) => ({
 
     const nextIdx = (idx + direction + rowEntry.seats.length) % rowEntry.seats.length;
     const nextSeat = rowEntry.seats[nextIdx];
-    set({
+    set((prev) => ({
       activePovSeat: { name: nextSeat.id, position: nextSeat.position },
-      cameraTrigger: state.cameraTrigger + 1,
-    });
+      povLocked: true,
+      cameraTrigger: prev.cameraTrigger + 1,
+    }));
   },
 
   setCameraPreset: (preset) =>
     set((state) => ({
       activePovSeat: null,
+      povLocked: false,
       cameraPreset: preset,
       cameraTrigger: state.cameraTrigger + 1,
     })),
@@ -202,6 +222,7 @@ export const useBookingStore = create((set, get) => ({
   resetView: () =>
     set((state) => ({
       activePovSeat: null,
+      povLocked: false,
       cameraPreset: 'overview',
       cameraTrigger: state.cameraTrigger + 1,
     })),

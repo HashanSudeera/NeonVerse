@@ -113,10 +113,10 @@ export const CAMERA_PRESETS = {
     position: [0, 8.2, 14.4],
     target: [0, 4.4, -3.5],
   },
-  sweetspot: {
-    label: 'Sweet Spot',
-    position: [0, 4.3, 8.4],
-    target: [0, 5.4, -6.6],
+  screenToHall: {
+    label: 'Screen to Hall',
+    position: [0, 6.4, -5.0],
+    target: [0, 3.2, 7.5],
   },
   balcony: {
     label: 'VIP Balcony',

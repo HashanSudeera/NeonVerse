@@ -29,12 +29,22 @@ function LoadingOverlay() {
 
 export default function SceneCanvas() {
   const setHoveredSeat = useBookingStore((s) => s.setHoveredSeat);
+  const povLocked = useBookingStore((s) => s.povLocked);
+  const unlockPov = useBookingStore((s) => s.unlockPov);
+
+  const handleContextMenu = (e) => {
+    e.preventDefault();
+    if (povLocked) {
+      unlockPov();
+    }
+  };
 
   return (
     <ErrorBoundary>
       <div
         className="relative h-full w-full"
         onPointerLeave={() => setHoveredSeat(null)}
+        onContextMenu={handleContextMenu}
       >
         <Canvas
           camera={{ position: [0, 8.2, 14.4], fov: 56, near: 0.1, far: 120 }}
