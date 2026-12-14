@@ -4,10 +4,11 @@ import {
   INITIAL_BOOKED_BY_SHOWTIME,
   MAX_SEATS_PER_BOOKING,
   MOVIES,
+  SHOW_DATES,
 } from '../data/movies';
 
-const STORAGE_KEY = 'neonverse_imax_bookings_v1';
-const HISTORY_KEY = 'neonverse_imax_history_v1';
+const STORAGE_KEY = 'neonverse_imax_bookings_v2';
+const HISTORY_KEY = 'neonverse_imax_history_v2';
 
 function loadStoredBookings() {
   try {
@@ -49,13 +50,14 @@ function saveHistory(items) {
   }
 }
 
-export function getShowtimeKey(movieId, showtime) {
-  return `${movieId}__${showtime}`;
+export function getShowtimeKey(movieId, dateKey, showtime) {
+  return `${movieId}__${dateKey}__${showtime}`;
 }
 
 export const useBookingStore = create((set, get) => ({
   selectedMovieId: MOVIES[0].id,
-  selectedShowtime: MOVIES[0].showtimes[1], // 19:45 prime slot
+  selectedDate: SHOW_DATES[0].key,
+  selectedShowtime: MOVIES[0].showtimes[0],
   seatsByName: {},
   orderedRows: [],
   selectedSeats: [],
@@ -64,8 +66,10 @@ export const useBookingStore = create((set, get) => ({
   lastBooking: null,
 
   activePovSeat: null, // { name, position }
+  povLocked: false,
   cameraPreset: 'overview',
   cameraTrigger: 0,
+  centerPovTrigger: 0,
 
   hoveredSeat: null,
   autoPovOnSelect: false,
@@ -105,12 +109,20 @@ export const useBookingStore = create((set, get) => ({
 
   setMovieAndShowtime: (movieId, showtime) => {
     const movie = MOVIES.find((m) => m.id === movieId) || MOVIES[0];
-    const nextShowtime = showtime && movie.showtimes.includes(showtime)
-      ? showtime
-      : movie.showtimes[0];
+    const nextShowtime =
+      showtime && movie.showtimes.includes(showtime)
+        ? showtime
+        : movie.showtimes[0];
     set({
       selectedMovieId: movie.id,
       selectedShowtime: nextShowtime,
+      selectedSeats: [],
+    });
+  },
+
+  setSelectedDate: (dateKey) => {
+    set({
+      selectedDate: dateKey,
       selectedSeats: [],
     });
   },
@@ -121,7 +133,8 @@ export const useBookingStore = create((set, get) => ({
 
   setSeatMapOpen: (open) => set({ seatMapOpen: open }),
 
-  setCheckoutOpen: (open) => set({ checkoutOpen: open }),
+  setCheckoutOpen: (open) =>
+    set(open ? { checkoutOpen: true, lastBooking: null } : { checkoutOpen: false }),
 
   clearLastBooking: () => set({ lastBooking: null }),
 
@@ -130,7 +143,11 @@ export const useBookingStore = create((set, get) => ({
     const seat = state.seatsByName[seatId];
     if (!seat) return;
 
-    const showKey = getShowtimeKey(state.selectedMovieId, state.selectedShowtime);
+    const showKey = getShowtimeKey(
+      state.selectedMovieId,
+      state.selectedDate,
+      state.selectedShowtime,
+    );
     const booked = state.bookedByShowtime[showKey] || [];
     if (booked.includes(seatId)) {
       state.showToast(`Seat ${seat.label} is already booked for this showtime.`, 'warn');
@@ -157,6 +174,8 @@ export const useBookingStore = create((set, get) => ({
     // Only fly to POV on NEW selection when autoPovOnSelect is enabled; never fly on deselection!
     if (!exists && state.autoPovOnSelect) {
       updates.activePovSeat = { name: seatId, position: seat.position };
+      updates.povLocked = true;
+      updates.cameraTrigger = state.cameraTrigger + 1;
     }
 
     set(updates);
@@ -169,9 +188,22 @@ export const useBookingStore = create((set, get) => ({
     if (!seat) return;
     set((state) => ({
       activePovSeat: { name: seat.id, position: seat.position },
+      povLocked: true,
       cameraTrigger: state.cameraTrigger + 1,
     }));
   },
+
+  unlockPov: () => {
+    const state = get();
+    if (!state.povLocked) return;
+    set({ povLocked: false });
+    state.showToast('Free Mode unlocked — drag to orbit, right-drag to pan, scroll to zoom.', 'info');
+  },
+
+  centerPovScreen: () =>
+    set((state) => ({
+      centerPovTrigger: state.centerPovTrigger + 1,
+    })),
 
   stepSeatPov: (direction) => {
     const state = get();
@@ -186,15 +218,17 @@ export const useBookingStore = create((set, get) => ({
 
     const nextIdx = (idx + direction + rowEntry.seats.length) % rowEntry.seats.length;
     const nextSeat = rowEntry.seats[nextIdx];
-    set({
+    set((prev) => ({
       activePovSeat: { name: nextSeat.id, position: nextSeat.position },
-      cameraTrigger: state.cameraTrigger + 1,
-    });
+      povLocked: true,
+      cameraTrigger: prev.cameraTrigger + 1,
+    }));
   },
 
   setCameraPreset: (preset) =>
     set((state) => ({
       activePovSeat: null,
+      povLocked: false,
       cameraPreset: preset,
       cameraTrigger: state.cameraTrigger + 1,
     })),
@@ -202,6 +236,7 @@ export const useBookingStore = create((set, get) => ({
   resetView: () =>
     set((state) => ({
       activePovSeat: null,
+      povLocked: false,
       cameraPreset: 'overview',
       cameraTrigger: state.cameraTrigger + 1,
     })),
@@ -211,7 +246,8 @@ export const useBookingStore = create((set, get) => ({
     if (state.selectedSeats.length === 0) return null;
 
     const movie = MOVIES.find((m) => m.id === state.selectedMovieId) || MOVIES[0];
-    const showKey = getShowtimeKey(movie.id, state.selectedShowtime);
+    const dateObj = SHOW_DATES.find((d) => d.key === state.selectedDate) || SHOW_DATES[0];
+    const showKey = getShowtimeKey(movie.id, state.selectedDate, state.selectedShowtime);
     const existingBooked = new Set(state.bookedByShowtime[showKey] || []);
 
     const seatObjects = state.selectedSeats
@@ -224,8 +260,8 @@ export const useBookingStore = create((set, get) => ({
     }
 
     const subtotal = seatObjects.reduce((sum, s) => sum + s.price, 0);
-    const fees = Number((seatObjects.length * CONVENIENCE_FEE_PER_SEAT).toFixed(2));
-    const total = Number((subtotal + fees).toFixed(2));
+    const fees = seatObjects.length * CONVENIENCE_FEE_PER_SEAT;
+    const total = subtotal + fees;
 
     const updatedBooked = {
       ...state.bookedByShowtime,
@@ -236,8 +272,9 @@ export const useBookingStore = create((set, get) => ({
       bookingId: `NV-${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Date.now().toString().slice(-4)}`,
       movieTitle: movie.title,
       format: movie.format,
+      dateLabel: dateObj.fullLabel,
       showtime: state.selectedShowtime,
-      hall: 'NeonVerse IMAX Hall 01',
+      hall: 'NEONVERSE Cinema • Hall 01',
       customerName: customerName.trim(),
       customerEmail: customerEmail.trim(),
       seats: seatObjects.map((s) => ({

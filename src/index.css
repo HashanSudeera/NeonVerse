@@ -3,10 +3,12 @@
 :root {
   color-scheme: dark;
   --nv-bg: #050814;
-  --nv-surface: rgba(10, 15, 32, 0.78);
-  --nv-border: rgba(56, 189, 248, 0.22);
+  --nv-surface: rgba(8, 13, 28, 0.88);
+  --nv-border: rgba(56, 189, 248, 0.25);
   --nv-accent: #38bdf8;
   --nv-accent-strong: #00f0ff;
+  --font-ui: 'Sora', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Orbitron', 'Sora', sans-serif;
 }
 
 *,
@@ -24,7 +26,15 @@ body,
   padding: 0;
   overflow: hidden;
   background-color: var(--nv-bg);
-  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-ui);
+}
+
+.font-orbitron {
+  font-family: var(--font-display);
+}
+
+.font-sora {
+  font-family: var(--font-ui);
 }
 
 /* Subtle custom scrollbars inside HUD drawers/modals */
@@ -39,7 +49,6 @@ body,
 
 .nv-scroll::-webkit-scrollbar-thumb {
   background: rgba(56, 189, 248, 0.35);
-  border-radius: 9999px;
 }
 
 .nv-scroll::-webkit-scrollbar-thumb:hover {

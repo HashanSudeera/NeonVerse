@@ -12,8 +12,8 @@ function LoadingOverlay() {
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#050814]/85 backdrop-blur-md">
-      <div className="flex flex-col items-center gap-4 rounded-2xl border border-sky-400/25 bg-slate-950/80 px-8 py-6 shadow-2xl">
-        <div className="h-10 w-10 animate-spin rounded-full border-2 border-sky-400/20 border-t-cyan-400" />
+      <div className="flex flex-col items-center gap-4 border border-sky-400/25 bg-slate-950/80 px-8 py-6 shadow-2xl">
+        <div className="h-10 w-10 animate-spin border-2 border-sky-400/20 border-t-cyan-400" />
         <div className="text-center">
           <p className="text-sm font-semibold tracking-wide text-slate-100">
             Loading NeonVerse IMAX Hall
@@ -29,18 +29,29 @@ function LoadingOverlay() {
 
 export default function SceneCanvas() {
   const setHoveredSeat = useBookingStore((s) => s.setHoveredSeat);
+  const povLocked = useBookingStore((s) => s.povLocked);
+  const unlockPov = useBookingStore((s) => s.unlockPov);
+
+  const handleContextMenu = (e) => {
+    e.preventDefault();
+    if (povLocked) {
+      unlockPov();
+    }
+  };
 
   return (
     <ErrorBoundary>
       <div
         className="relative h-full w-full"
         onPointerLeave={() => setHoveredSeat(null)}
+        onContextMenu={handleContextMenu}
       >
         <Canvas
           camera={{ position: [0, 8.2, 14.4], fov: 56, near: 0.1, far: 120 }}
-          dpr={[1, 2]}
+          dpr={[1, 1.5]}
           gl={{
             antialias: true,
+            powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.2,
           }}
