@@ -1,44 +1,7 @@
 import { useMemo } from 'react';
+import { Lock, Ticket, Unlock } from 'lucide-react';
 import { CAMERA_PRESETS, MOVIES, SHOW_DATES } from '../data/movies';
 import { getShowtimeKey, useBookingStore } from '../store/useBookingStore';
-
-function LockIcon({ locked, active }) {
-  const colorClass = !active
-    ? 'text-slate-400'
-    : locked
-      ? 'text-slate-950'
-      : 'text-amber-300';
-
-  if (locked || !active) {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        className={`h-4 w-4 ${colorClass}`}
-        aria-hidden="true"
-      >
-        <rect x="4" y="11" width="16" height="10" />
-        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-      </svg>
-    );
-  }
-
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      className={`h-4 w-4 ${colorClass}`}
-      aria-hidden="true"
-    >
-      <rect x="4" y="11" width="16" height="10" />
-      <path d="M8 11V7a4 4 0 0 1 7.4-2" />
-    </svg>
-  );
-}
 
 export default function Navbar({ onToggleHistory }) {
   const selectedMovieId = useBookingStore((s) => s.selectedMovieId);
@@ -110,6 +73,13 @@ export default function Navbar({ onToggleHistory }) {
     }
   };
 
+  const isActivePov = Boolean(povInfo);
+  const lockIconColor = !isActivePov
+    ? 'text-slate-400'
+    : povLocked
+      ? 'text-slate-950'
+      : 'text-amber-300';
+
   return (
     <header className="pointer-events-none absolute top-0 right-0 left-0 z-20 flex flex-col">
       {/* Top Brand Strip */}
@@ -132,9 +102,10 @@ export default function Navbar({ onToggleHistory }) {
             <button
               type="button"
               onClick={onToggleHistory}
-              className="border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 font-medium text-emerald-300 transition hover:bg-emerald-500/25"
+              className="inline-flex items-center gap-1.5 border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 font-medium text-emerald-300 transition hover:bg-emerald-500/25"
             >
-              Tickets ({bookingHistory.length})
+              <Ticket className="h-3.5 w-3.5" />
+              <span>Tickets ({bookingHistory.length})</span>
             </button>
           )}
         </div>
@@ -144,13 +115,21 @@ export default function Navbar({ onToggleHistory }) {
       <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-3 border-y border-white/15 bg-slate-200/15 px-4 py-2 shadow-xl backdrop-blur-xl">
         {/* Left: Poster + Movie Info + Dates & Showtimes */}
         <div className="flex flex-wrap items-center gap-3">
-          {/* Movie Poster Thumbnail + Selector */}
-          <div className="flex items-center gap-2.5">
-            <div
-              className={`flex h-12 w-9 shrink-0 items-center justify-center bg-gradient-to-br ${activeMovie.posterGradient} font-orbitron text-[11px] font-bold text-white shadow-md ring-1 ring-white/25`}
-            >
-              {activeMovie.posterCode}
-            </div>
+          {/* Movie Poster + Details */}
+          <div className="flex items-center gap-2.5" title={activeMovie.synopsis}>
+            {activeMovie.posterImage ? (
+              <img
+                src={activeMovie.posterImage}
+                alt={`${activeMovie.title} poster`}
+                className="h-12 w-8 shrink-0 border border-white/25 object-cover shadow-md"
+              />
+            ) : (
+              <div
+                className={`flex h-12 w-8 shrink-0 items-center justify-center border border-white/25 bg-gradient-to-br ${activeMovie.posterGradient} font-orbitron text-[10px] font-bold text-white shadow-md`}
+              >
+                {activeMovie.posterCode}
+              </div>
+            )}
 
             <div className="flex flex-col">
               <select
@@ -169,7 +148,7 @@ export default function Navbar({ onToggleHistory }) {
                   </option>
                 ))}
               </select>
-              <span className="pl-0.5 text-[10px] text-slate-300/85">
+              <span className="max-w-[230px] truncate pl-0.5 text-[10px] text-slate-200/85">
                 {activeMovie.description}
               </span>
             </div>
@@ -272,7 +251,11 @@ export default function Navbar({ onToggleHistory }) {
                   : 'bg-white/10 opacity-60'
             }`}
           >
-            <LockIcon locked={povLocked} active={Boolean(povInfo)} />
+            {!isActivePov || povLocked ? (
+              <Lock className={`h-4 w-4 ${lockIconColor}`} aria-hidden="true" />
+            ) : (
+              <Unlock className={`h-4 w-4 ${lockIconColor}`} aria-hidden="true" />
+            )}
           </button>
         </div>
 

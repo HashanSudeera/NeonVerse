@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { RotateCcw, Ticket, X } from 'lucide-react';
 import BookingModal from './components/BookingModal';
 import Navbar from './components/Navbar';
 import SceneCanvas from './components/SceneCanvas';
@@ -108,16 +109,18 @@ export default function App() {
               <button
                 type="button"
                 onClick={resetDemoBookings}
-                className="text-[11px] text-slate-400 hover:text-rose-300"
+                className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-rose-300"
               >
-                Reset Demo
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                Reset
               </button>
               <button
                 type="button"
                 onClick={() => setHistoryOpen(false)}
-                className="text-xs text-slate-400 hover:text-white"
+                aria-label="Close Booked Tickets"
+                className="text-slate-400 hover:text-white"
               >
-                Close
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -195,7 +198,7 @@ export default function App() {
                       aria-label={`Remove seat ${seat.label}`}
                       className="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center bg-rose-500 text-[9px] leading-none font-bold text-white transition hover:bg-rose-400"
                     >
-                      ×
+                      <X className="h-2.5 w-2.5" strokeWidth={3} aria-hidden="true" />
                     </button>
                   </div>
                 ))}
@@ -216,8 +219,9 @@ export default function App() {
               type="button"
               disabled={selectedSeatObjects.length === 0}
               onClick={() => setCheckoutOpen(true)}
-              className="bg-white/90 px-4 py-2 text-xs font-semibold text-slate-950 shadow-md transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 disabled:shadow-none"
+              className="inline-flex items-center gap-1.5 bg-white/90 px-4 py-2 text-xs font-semibold text-slate-950 shadow-md transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 disabled:shadow-none"
             >
+              <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
               Buy Ticket
             </button>
           </div>

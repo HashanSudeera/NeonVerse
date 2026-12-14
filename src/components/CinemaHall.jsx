@@ -1,11 +1,55 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { CameraControls, CameraControlsImpl, useGLTF } from '@react-three/drei';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CAMERA_PRESETS, MOVIES, parseSeatName } from '../data/movies';
 import { getShowtimeKey, useBookingStore } from '../store/useBookingStore';
 
 const MODEL_URL = '/model/neonverse%20hall.glb';
 const SCREEN_TARGET = [0, 5.65, -6.6];
+const SLIDE_DURATION_MS = 10000;
+const SLIDE_FADE_MS = 800;
+
+function drawCoverImage(ctx, img, width, height, alpha = 1) {
+  const iw = img.naturalWidth || width;
+  const ih = img.naturalHeight || height;
+  const scale = Math.max(width / iw, height / ih);
+  const drawW = iw * scale;
+  const drawH = ih * scale;
+  const drawX = (width - drawW) / 2;
+  const drawY = (height - drawH) / 2;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  ctx.restore();
+}
+
+function drawSlideFrame(ctx, currentImg, prevImg, blend, width, height) {
+  ctx.fillStyle = '#050814';
+  ctx.fillRect(0, 0, width, height);
+
+  if (prevImg && blend < 1) {
+    drawCoverImage(ctx, prevImg, width, height, 1);
+    drawCoverImage(ctx, currentImg, width, height, blend);
+  } else {
+    drawCoverImage(ctx, currentImg, width, height, 1);
+  }
+
+  // Subtle cinema vignette around screen edges
+  const vignette = ctx.createRadialGradient(
+    width / 2,
+    height / 2,
+    width * 0.34,
+    width / 2,
+    height / 2,
+    width * 0.62,
+  );
+  vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  vignette.addColorStop(1, 'rgba(3, 6, 16, 0.42)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, width, height);
+}
 
 const HALL_BOUNDARY = new THREE.Box3(
   new THREE.Vector3(-9.9, 0.5, -6.9),
@@ -77,6 +121,129 @@ function createSeatMaterialVariants(baseLeather, basePiping) {
   };
 }
 
+function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 3) {
+  const words = text.split(/\s+/);
+  let line = '';
+  let lineCount = 0;
+
+  for (let i = 0; i < words.length; i += 1) {
+    const testLine = line ? `${line} ${words[i]}` : words[i];
+    if (ctx.measureText(testLine).width > maxWidth && line) {
+      ctx.fillText(line, x, y + lineCount * lineHeight);
+      line = words[i];
+      lineCount += 1;
+      if (lineCount >= maxLines) break;
+    } else {
+      line = testLine;
+    }
+  }
+  if (line && lineCount < maxLines) {
+    ctx.fillText(line, x, y + lineCount * lineHeight);
+  }
+}
+
+function createScreenPosterTexture(movie, img) {
+  const width = 2048;
+  const height = 1024;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+
+  // Deep cinema base
+  ctx.fillStyle = '#050814';
+  ctx.fillRect(0, 0, width, height);
+
+  // Atmospheric wide backdrop from poster image
+  const imgAspect = img.naturalWidth / img.naturalHeight || 2 / 3;
+  const canvasAspect = width / height;
+  let drawW = width;
+  let drawH = height;
+  let drawX = 0;
+  let drawY = 0;
+  if (imgAspect > canvasAspect) {
+    drawW = height * imgAspect;
+    drawX = (width - drawW) / 2;
+  } else {
+    drawH = width / imgAspect;
+    drawY = (height - drawH) * 0.3;
+  }
+
+  ctx.save();
+  ctx.globalAlpha = 0.36;
+  ctx.filter = 'blur(18px) saturate(1.15)';
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+  ctx.restore();
+
+  // Cinematic vignette overlay for legible title & depth
+  const grad = ctx.createLinearGradient(0, 0, width, 0);
+  grad.addColorStop(0, 'rgba(5, 8, 20, 0.85)');
+  grad.addColorStop(0.35, 'rgba(5, 8, 20, 0.45)');
+  grad.addColorStop(0.65, 'rgba(5, 8, 20, 0.78)');
+  grad.addColorStop(1, 'rgba(5, 8, 20, 0.94)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Crisp 2:3 Hero Poster Frame on left-center
+  const posterH = 840;
+  const posterW = Math.round(posterH * imgAspect);
+  const posterX = 240;
+  const posterY = (height - posterH) / 2;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.85)';
+  ctx.shadowBlur = 48;
+  ctx.shadowOffsetY = 16;
+  ctx.drawImage(img, posterX, posterY, posterW, posterH);
+  ctx.restore();
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(posterX, posterY, posterW, posterH);
+
+  // Right-side film title & credits
+  const textX = posterX + posterW + 96;
+  const textMaxW = width - textX - 180;
+
+  ctx.fillStyle = '#22d3ee';
+  ctx.font = '600 22px "Sora", sans-serif';
+  ctx.fillText(`NEONVERSE CINEMA  •  ${movie.format.toUpperCase()}`, textX, 300);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 84px "Orbitron", "Sora", sans-serif';
+  ctx.fillText(movie.title.toUpperCase(), textX, 405);
+
+  ctx.fillStyle = '#fdba74';
+  ctx.font = '600 26px "Sora", sans-serif';
+  ctx.fillText(
+    `A FILM BY ${movie.director.toUpperCase()}  •  ${movie.genre.toUpperCase()}`,
+    textX,
+    465,
+  );
+
+  if (movie.synopsis) {
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.88)';
+    ctx.font = '400 25px "Sora", sans-serif';
+    wrapCanvasText(ctx, movie.synopsis, textX, 540, textMaxW, 38, 3);
+  }
+
+  // Sharp Cyan Badge
+  const badgeY = 700;
+  ctx.fillStyle = '#22d3ee';
+  ctx.fillRect(textX, badgeY, 470, 52);
+  ctx.fillStyle = '#050814';
+  ctx.font = '700 20px "Sora", sans-serif';
+  ctx.fillText('NOW SHOWING  •  PICK YOUR SEAT POV', textX + 24, badgeY + 33);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  // glTF uses top-left UV origin (v=0 at top, v=1 at bottom)
+  texture.flipY = false;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function applySeatMaterials(seatMap, variants, bookedSet, selectedSet, hoveredSeat) {
   if (!variants) return;
   seatMap.forEach((meshes, seatId) => {
@@ -140,6 +307,10 @@ export default function CinemaHall() {
   const wasLockedRef = useRef(false);
   const isFirstMountRef = useRef(true);
   const lastCenterTriggerRef = useRef(0);
+  const screenMatRef = useRef(null);
+  const screenOrigRef = useRef(null);
+  const slideshowRef = useRef(null);
+  const hallLightMatsRef = useRef(new Map());
 
   const selectedMovieId = useBookingStore((s) => s.selectedMovieId);
   const selectedDate = useBookingStore((s) => s.selectedDate);
@@ -182,10 +353,32 @@ export default function CinemaHall() {
     scene.traverse((obj) => {
       if (obj.isMesh && obj.material) {
         if (obj.material.name === 'IMAX_Curved_Screen_Scope') {
+          if (!screenOrigRef.current) {
+            screenOrigRef.current = {
+              map: obj.material.map,
+              emissiveMap: obj.material.emissiveMap,
+              emissive: obj.material.emissive.clone(),
+              emissiveIntensity: 1.35,
+            };
+          }
+          screenMatRef.current = obj.material;
           obj.material.emissiveIntensity = 1.35;
         }
         if (obj.material.name === 'Neon_Blue_LED_Core') {
           obj.material.emissiveIntensity = 2.8;
+        }
+        if (
+          (obj.material.name === 'Neon_Blue_LED_Core' ||
+            obj.material.name === 'Neon_Blue_LED_Glow' ||
+            obj.material.name === 'Ceiling_Downlight_Emissive') &&
+          !hallLightMatsRef.current.has(obj.material)
+        ) {
+          hallLightMatsRef.current.set(obj.material, {
+            name: obj.material.name,
+            color: obj.material.color.clone(),
+            emissive: obj.material.emissive.clone(),
+            emissiveIntensity: obj.material.emissiveIntensity,
+          });
         }
       }
 
@@ -233,6 +426,175 @@ export default function CinemaHall() {
       document.body.style.cursor = 'auto';
     };
   }, [scene, registerSeats]);
+
+  // Update 3D IMAX Screen texture: 10s slideshow when screenSlides exist, poster fallback, or GLB default
+  useEffect(() => {
+    const mat = screenMatRef.current;
+    const orig = screenOrigRef.current;
+    if (!mat || !orig) return undefined;
+
+    let cancelled = false;
+    let generatedTexture = null;
+    let intervalId = null;
+
+    const restoreDefaultScreen = () => {
+      mat.map = orig.map;
+      mat.emissiveMap = orig.emissiveMap;
+      mat.emissive.copy(orig.emissive);
+      mat.emissiveIntensity = orig.emissiveIntensity;
+      mat.needsUpdate = true;
+    };
+
+    if (activeMovie.screenSlides && activeMovie.screenSlides.length > 0) {
+      const width = 2048;
+      const height = 1024;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+
+      generatedTexture = new THREE.CanvasTexture(canvas);
+      // glTF uses top-left UV origin (v=0 at top, v=1 at bottom)
+      generatedTexture.flipY = false;
+      generatedTexture.colorSpace = THREE.SRGBColorSpace;
+      generatedTexture.anisotropy = 8;
+
+      const loadedSlides = new Array(activeMovie.screenSlides.length).fill(null);
+      const state = {
+        ctx,
+        width,
+        height,
+        texture: generatedTexture,
+        slides: loadedSlides,
+        currentIndex: 0,
+        prevIndex: 0,
+        fadeStart: 0,
+        fading: false,
+        attached: false,
+      };
+      slideshowRef.current = state;
+
+      activeMovie.screenSlides.forEach((src, index) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          if (cancelled) return;
+          loadedSlides[index] = img;
+
+          if (!state.attached && index === 0) {
+            state.attached = true;
+            drawSlideFrame(ctx, img, null, 1, width, height);
+            generatedTexture.needsUpdate = true;
+            mat.map = generatedTexture;
+            mat.emissiveMap = generatedTexture;
+            mat.emissive.set('#ffffff');
+            mat.emissiveIntensity = 1.05;
+            mat.needsUpdate = true;
+
+            intervalId = window.setInterval(() => {
+              if (cancelled) return;
+              const total = loadedSlides.length;
+              for (let offset = 1; offset <= total; offset += 1) {
+                const candidate = (state.currentIndex + offset) % total;
+                if (loadedSlides[candidate] && candidate !== state.currentIndex) {
+                  state.prevIndex = state.currentIndex;
+                  state.currentIndex = candidate;
+                  state.fadeStart = performance.now();
+                  state.fading = true;
+                  break;
+                }
+              }
+            }, SLIDE_DURATION_MS);
+          }
+        };
+        img.src = src;
+      });
+
+      return () => {
+        cancelled = true;
+        if (intervalId !== null) window.clearInterval(intervalId);
+        slideshowRef.current = null;
+        restoreDefaultScreen();
+        generatedTexture?.dispose();
+      };
+    }
+
+    if (!activeMovie.posterImage) {
+      restoreDefaultScreen();
+      return undefined;
+    }
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = async () => {
+      if (cancelled) return;
+      if (document.fonts?.ready) {
+        try {
+          await document.fonts.ready;
+        } catch {
+          // Proceed with fallback fonts if font loading throws
+        }
+      }
+      if (cancelled) return;
+      generatedTexture = createScreenPosterTexture(activeMovie, img);
+      mat.map = generatedTexture;
+      mat.emissiveMap = generatedTexture;
+      mat.emissive.set('#ffffff');
+      mat.emissiveIntensity = 1.05;
+      mat.needsUpdate = true;
+    };
+    img.src = activeMovie.posterImage;
+
+    return () => {
+      cancelled = true;
+      if (generatedTexture) {
+        restoreDefaultScreen();
+        generatedTexture.dispose();
+      }
+    };
+  }, [activeMovie]);
+
+  // Smooth crossfade updates during the 800ms slide transition window
+  useFrame(() => {
+    const s = slideshowRef.current;
+    if (!s || !s.fading) return;
+    const currentImg = s.slides[s.currentIndex];
+    const prevImg = s.slides[s.prevIndex];
+    if (!currentImg) {
+      s.fading = false;
+      return;
+    }
+    const progress = Math.min(1, (performance.now() - s.fadeStart) / SLIDE_FADE_MS);
+    drawSlideFrame(s.ctx, currentImg, prevImg, progress, s.width, s.height);
+    s.texture.needsUpdate = true;
+    if (progress >= 1) {
+      s.fading = false;
+    }
+  });
+
+  // Theme GLB hall LEDs & downlights to match the selected movie vibe (e.g. green for Doomsday)
+  useEffect(() => {
+    const theme = activeMovie.hallTheme;
+    hallLightMatsRef.current.forEach((orig, mat) => {
+      if (!theme) {
+        mat.color.copy(orig.color);
+        mat.emissive.copy(orig.emissive);
+        mat.emissiveIntensity = orig.emissiveIntensity;
+      } else if (orig.name === 'Neon_Blue_LED_Core') {
+        mat.color.set(theme.ledCoreColor);
+        mat.emissive.set(theme.ledCoreEmissive);
+        mat.emissiveIntensity = theme.ledCoreIntensity;
+      } else if (orig.name === 'Neon_Blue_LED_Glow') {
+        mat.color.set(theme.ledGlowColor);
+        mat.emissive.set(theme.ledGlowEmissive);
+        mat.emissiveIntensity = theme.ledGlowIntensity;
+      } else if (orig.name === 'Ceiling_Downlight_Emissive') {
+        mat.emissive.set(theme.ceilingEmissive);
+        mat.emissiveIntensity = theme.ceilingIntensity;
+      }
+      mat.needsUpdate = true;
+    });
+  }, [activeMovie]);
 
   // Apply visual material state to every seat without mutating shared GLB materials
   useEffect(() => {
@@ -432,6 +794,8 @@ export default function CinemaHall() {
     }
   };
 
+  const theme = activeMovie.hallTheme;
+
   return (
     <>
       <CameraControls
@@ -441,24 +805,55 @@ export default function CinemaHall() {
         truckSpeed={0.8}
       />
 
-      {/* Balanced dark-auditorium lighting + dynamic IMAX screen bounce */}
-      <ambientLight intensity={0.45} color="#b8d4ff" />
-      <hemisphereLight args={['#93c5fd', '#0f172a', 0.95]} />
-      <directionalLight position={[0, 10.6, 2.5]} intensity={0.7} color="#e0f2fe" />
+      {/* Balanced dark-auditorium lighting + dynamic movie vibe & screen bounce */}
+      <ambientLight
+        intensity={theme?.ambientIntensity ?? 0.45}
+        color={theme?.ambientColor ?? '#b8d4ff'}
+      />
+      <hemisphereLight
+        args={[
+          theme?.hemiSkyColor ?? '#93c5fd',
+          theme?.hemiGroundColor ?? '#0f172a',
+          0.95,
+        ]}
+      />
+      <directionalLight
+        position={[0, 10.6, 2.5]}
+        intensity={0.7}
+        color={theme?.dirColor ?? '#e0f2fe'}
+      />
 
       {/* IMAX Screen Bounce Light */}
       <pointLight
         position={[0, 5.6, -4.3]}
         color={activeMovie.screenAccent}
-        intensity={42}
+        intensity={theme?.screenLightIntensity ?? 42}
         distance={28}
         decay={1.4}
       />
 
       {/* Overhead Auditorium Downlights */}
-      <pointLight position={[-5.4, 10.2, 4.2]} color="#dbeafe" intensity={15} distance={22} decay={1.6} />
-      <pointLight position={[5.4, 10.2, 4.2]} color="#dbeafe" intensity={15} distance={22} decay={1.6} />
-      <pointLight position={[0, 10.2, 11.4]} color="#c4b5fd" intensity={18} distance={22} decay={1.6} />
+      <pointLight
+        position={[-5.4, 10.2, 4.2]}
+        color={theme?.downlightColor ?? '#dbeafe'}
+        intensity={theme?.downlightIntensity ?? 15}
+        distance={22}
+        decay={1.6}
+      />
+      <pointLight
+        position={[5.4, 10.2, 4.2]}
+        color={theme?.downlightColor ?? '#dbeafe'}
+        intensity={theme?.downlightIntensity ?? 15}
+        distance={22}
+        decay={1.6}
+      />
+      <pointLight
+        position={[0, 10.2, 11.4]}
+        color={theme?.backLightColor ?? '#c4b5fd'}
+        intensity={theme?.backLightIntensity ?? 18}
+        distance={22}
+        decay={1.6}
+      />
 
       <primitive
         object={scene}

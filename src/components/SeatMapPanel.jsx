@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { SEAT_TIERS, formatCurrency } from '../data/movies';
 import { getShowtimeKey, useBookingStore } from '../store/useBookingStore';
 
@@ -46,7 +47,8 @@ export default function SeatMapPanel() {
           <span className="text-[7px] font-semibold tracking-[0.18em] text-cyan-300 uppercase">
             IMAX SCREEN
           </span>
-          <span className="bg-cyan-400/15 px-1 py-0.5 text-[7px] font-semibold text-cyan-200 transition group-hover:bg-cyan-400 group-hover:text-slate-950">
+          <span className="inline-flex items-center gap-1 bg-cyan-400/15 px-1 py-0.5 text-[7px] font-semibold text-cyan-200 transition group-hover:bg-cyan-400 group-hover:text-slate-950">
+            <Maximize2 className="h-2.5 w-2.5" aria-hidden="true" />
             Expand
           </span>
         </div>
@@ -110,8 +112,9 @@ export default function SeatMapPanel() {
         <button
           type="button"
           onClick={() => setSeatMapOpen(false)}
-          className="border border-cyan-400/40 bg-slate-900/90 px-3 py-1 text-xs font-medium text-cyan-200 transition hover:bg-cyan-400 hover:text-slate-950"
+          className="inline-flex items-center gap-1.5 border border-cyan-400/40 bg-slate-900/90 px-3 py-1 text-xs font-medium text-cyan-200 transition hover:bg-cyan-400 hover:text-slate-950"
         >
+          <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
           Minimize
         </button>
       </div>
