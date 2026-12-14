@@ -1,8 +1,7 @@
-import { Suspense, useMemo } from 'react';
+import { Suspense } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import * as THREE from 'three';
-import { MOVIES } from '../data/movies';
 import CinemaHall from './CinemaHall';
 import ErrorBoundary from './ErrorBoundary';
 import { useBookingStore } from '../store/useBookingStore';
@@ -29,16 +28,9 @@ function LoadingOverlay() {
 }
 
 export default function SceneCanvas() {
-  const selectedMovieId = useBookingStore((s) => s.selectedMovieId);
   const setHoveredSeat = useBookingStore((s) => s.setHoveredSeat);
   const povLocked = useBookingStore((s) => s.povLocked);
   const unlockPov = useBookingStore((s) => s.unlockPov);
-
-  const activeMovie = useMemo(
-    () => MOVIES.find((m) => m.id === selectedMovieId) || MOVIES[0],
-    [selectedMovieId],
-  );
-  const bgColor = activeMovie.hallTheme?.fogColor || '#050814';
 
   const handleContextMenu = (e) => {
     e.preventDefault();
@@ -64,8 +56,8 @@ export default function SceneCanvas() {
             toneMappingExposure: 1.2,
           }}
         >
-          <color attach="background" args={[bgColor]} />
-          <fog attach="fog" args={[bgColor, 24, 48]} />
+          <color attach="background" args={['#050814']} />
+          <fog attach="fog" args={['#050814', 24, 48]} />
           <Suspense fallback={null}>
             <CinemaHall />
           </Suspense>

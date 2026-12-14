@@ -343,7 +343,6 @@ export default function CinemaHall() {
   const screenMatRef = useRef(null);
   const screenOrigRef = useRef(null);
   const slideshowRef = useRef(null);
-  const hallLightMatsRef = useRef(new Map());
   const prevHoveredRef = useRef(null);
   const bookedSetRef = useRef(new Set());
   const selectedSetRef = useRef(new Set());
@@ -404,19 +403,6 @@ export default function CinemaHall() {
         }
         if (obj.material.name === 'Neon_Blue_LED_Core') {
           obj.material.emissiveIntensity = 2.8;
-        }
-        if (
-          (obj.material.name === 'Neon_Blue_LED_Core' ||
-            obj.material.name === 'Neon_Blue_LED_Glow' ||
-            obj.material.name === 'Ceiling_Downlight_Emissive') &&
-          !hallLightMatsRef.current.has(obj.material)
-        ) {
-          hallLightMatsRef.current.set(obj.material, {
-            name: obj.material.name,
-            color: obj.material.color.clone(),
-            emissive: obj.material.emissive.clone(),
-            emissiveIntensity: obj.material.emissiveIntensity,
-          });
         }
       }
 
@@ -615,30 +601,6 @@ export default function CinemaHall() {
       s.fading = false;
     }
   });
-
-  // Theme GLB hall LEDs & downlights to match the selected movie vibe (e.g. green for Doomsday)
-  useEffect(() => {
-    const theme = activeMovie.hallTheme;
-    hallLightMatsRef.current.forEach((orig, mat) => {
-      if (!theme) {
-        mat.color.copy(orig.color);
-        mat.emissive.copy(orig.emissive);
-        mat.emissiveIntensity = orig.emissiveIntensity;
-      } else if (orig.name === 'Neon_Blue_LED_Core') {
-        mat.color.set(theme.ledCoreColor);
-        mat.emissive.set(theme.ledCoreEmissive);
-        mat.emissiveIntensity = theme.ledCoreIntensity;
-      } else if (orig.name === 'Neon_Blue_LED_Glow') {
-        mat.color.set(theme.ledGlowColor);
-        mat.emissive.set(theme.ledGlowEmissive);
-        mat.emissiveIntensity = theme.ledGlowIntensity;
-      } else if (orig.name === 'Ceiling_Downlight_Emissive') {
-        mat.emissive.set(theme.ceilingEmissive);
-        mat.emissiveIntensity = theme.ceilingIntensity;
-      }
-      mat.needsUpdate = true;
-    });
-  }, [activeMovie]);
 
   // Apply booked/selected materials across seats when selection/booking changes
   useEffect(() => {
@@ -866,8 +828,6 @@ export default function CinemaHall() {
     }
   };
 
-  const theme = activeMovie.hallTheme;
-
   return (
     <>
       <CameraControls
@@ -877,45 +837,32 @@ export default function CinemaHall() {
         truckSpeed={0.8}
       />
 
-      {/* Balanced dark-auditorium lighting + dynamic movie vibe & screen bounce */}
-      <ambientLight
-        intensity={theme?.ambientIntensity ?? 0.45}
-        color={theme?.ambientColor ?? '#b8d4ff'}
-      />
-      <hemisphereLight
-        args={[
-          theme?.hemiSkyColor ?? '#93c5fd',
-          theme?.hemiGroundColor ?? '#0f172a',
-          0.95,
-        ]}
-      />
-      <directionalLight
-        position={[0, 10.6, 2.5]}
-        intensity={0.7}
-        color={theme?.dirColor ?? '#e0f2fe'}
-      />
+      {/* Signature NeonVerse blue auditorium lighting */}
+      <ambientLight intensity={0.45} color="#b8d4ff" />
+      <hemisphereLight args={['#93c5fd', '#0f172a', 0.95]} />
+      <directionalLight position={[0, 10.6, 2.5]} intensity={0.7} color="#e0f2fe" />
 
-      {/* IMAX Screen Bounce Light */}
+      {/* Movie-themed light above/in front of the IMAX screen */}
       <pointLight
-        position={[0, 5.6, -4.3]}
+        position={[0, 8.8, -4.5]}
         color={activeMovie.screenAccent}
-        intensity={theme?.screenLightIntensity ?? 42}
+        intensity={48}
         distance={28}
         decay={1.4}
       />
 
-      {/* Overhead Auditorium Downlights (2 balanced point lights for lean shader passes) */}
+      {/* Blue Overhead Auditorium Downlights */}
       <pointLight
         position={[0, 10.2, 4.2]}
-        color={theme?.downlightColor ?? '#dbeafe'}
-        intensity={(theme?.downlightIntensity ?? 15) * 1.45}
+        color="#38bdf8"
+        intensity={22}
         distance={26}
         decay={1.5}
       />
       <pointLight
         position={[0, 10.2, 11.4]}
-        color={theme?.backLightColor ?? '#c4b5fd'}
-        intensity={theme?.backLightIntensity ?? 18}
+        color="#60a5fa"
+        intensity={18}
         distance={22}
         decay={1.6}
       />
