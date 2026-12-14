@@ -1,5 +1,10 @@
 import { useMemo, useState } from 'react';
-import { CONVENIENCE_FEE_PER_SEAT, MOVIES } from '../data/movies';
+import {
+  CONVENIENCE_FEE_PER_SEAT,
+  MOVIES,
+  SHOW_DATES,
+  formatCurrency,
+} from '../data/movies';
 import { useBookingStore } from '../store/useBookingStore';
 
 function TicketQrGraphic({ code }) {
@@ -27,7 +32,7 @@ function TicketQrGraphic({ code }) {
   return (
     <svg
       viewBox="0 0 70 70"
-      className="h-20 w-20 rounded-lg bg-white p-1.5"
+      className="h-20 w-20 bg-white p-1.5"
       aria-label={`Ticket QR for ${code}`}
     >
       {cells.map(({ r, c }) => (
@@ -48,18 +53,19 @@ function TicketQrGraphic({ code }) {
 function downloadTicketText(ticket) {
   const lines = [
     '========================================',
-    '        NEONVERSE IMAX E-TICKET         ',
+    '        NEONVERSE CINEMA E-TICKET       ',
     '========================================',
     `Booking ID : ${ticket.bookingId}`,
     `Movie      : ${ticket.movieTitle}`,
     `Format     : ${ticket.format}`,
     `Hall       : ${ticket.hall}`,
+    `Date       : ${ticket.dateLabel}`,
     `Showtime   : ${ticket.showtime}`,
     `Guest      : ${ticket.customerName} (${ticket.customerEmail})`,
-    `Seats      : ${ticket.seats.map((s) => `${s.label} (${s.tierName} $${s.price})`).join(', ')}`,
-    `Subtotal   : $${ticket.subtotal.toFixed(2)}`,
-    `Fees       : $${ticket.fees.toFixed(2)}`,
-    `Total Paid : $${ticket.total.toFixed(2)}`,
+    `Seats      : ${ticket.seats.map((s) => `${s.label} (${s.tierName} ${formatCurrency(s.price, false)})`).join(', ')}`,
+    `Subtotal   : ${formatCurrency(ticket.subtotal)}`,
+    `Fees       : ${formatCurrency(ticket.fees)}`,
+    `Total Paid : ${formatCurrency(ticket.total)}`,
     `Issued At  : ${new Date(ticket.bookedAt).toLocaleString()}`,
     '========================================',
   ];
@@ -76,6 +82,7 @@ export default function BookingModal() {
   const checkoutOpen = useBookingStore((s) => s.checkoutOpen);
   const setCheckoutOpen = useBookingStore((s) => s.setCheckoutOpen);
   const selectedMovieId = useBookingStore((s) => s.selectedMovieId);
+  const selectedDate = useBookingStore((s) => s.selectedDate);
   const selectedShowtime = useBookingStore((s) => s.selectedShowtime);
   const selectedSeats = useBookingStore((s) => s.selectedSeats);
   const seatsByName = useBookingStore((s) => s.seatsByName);
@@ -92,14 +99,19 @@ export default function BookingModal() {
     [selectedMovieId],
   );
 
+  const dateObj = useMemo(
+    () => SHOW_DATES.find((d) => d.key === selectedDate) || SHOW_DATES[0],
+    [selectedDate],
+  );
+
   const seatDetails = useMemo(
     () => selectedSeats.map((id) => seatsByName[id]).filter(Boolean),
     [selectedSeats, seatsByName],
   );
 
   const subtotal = seatDetails.reduce((sum, s) => sum + s.price, 0);
-  const fees = Number((seatDetails.length * CONVENIENCE_FEE_PER_SEAT).toFixed(2));
-  const total = Number((subtotal + fees).toFixed(2));
+  const fees = seatDetails.length * CONVENIENCE_FEE_PER_SEAT;
+  const total = subtotal + fees;
 
   if (!checkoutOpen) return null;
 
@@ -141,12 +153,12 @@ export default function BookingModal() {
       aria-label="Ticket Checkout"
       className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-md"
     >
-      <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-sky-400/30 bg-[#080d1f] shadow-[0_24px_80px_rgba(0,0,0,0.8)]">
+      <div className="w-full max-w-lg overflow-hidden border border-sky-400/30 bg-[#080d1f] shadow-[0_24px_80px_rgba(0,0,0,0.8)]">
         {lastBooking ? (
           <div className="p-6">
             <div className="flex items-start justify-between">
               <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
+                <span className="inline-flex items-center gap-1.5 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
                   Booking Confirmed
                 </span>
                 <h2 className="mt-2 text-xl font-bold text-white">
@@ -159,17 +171,17 @@ export default function BookingModal() {
               <TicketQrGraphic code={lastBooking.bookingId} />
             </div>
 
-            <div className="my-5 grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-900/70 p-4 text-xs">
+            <div className="my-5 grid grid-cols-2 gap-3 border border-slate-800 bg-slate-900/70 p-4 text-xs">
               <div>
                 <p className="text-slate-400">Booking Ref</p>
-                <p className="mt-0.5 font-mono font-semibold text-cyan-300">
+                <p className="mt-0.5 font-semibold text-cyan-300">
                   {lastBooking.bookingId}
                 </p>
               </div>
               <div>
                 <p className="text-slate-400">Showtime</p>
                 <p className="mt-0.5 font-semibold text-white">
-                  Today • {lastBooking.showtime}
+                  {lastBooking.dateLabel} • {lastBooking.showtime}
                 </p>
               </div>
               <div>
@@ -181,7 +193,7 @@ export default function BookingModal() {
               <div>
                 <p className="text-slate-400">Total Paid</p>
                 <p className="mt-0.5 font-semibold text-emerald-300">
-                  ${lastBooking.total.toFixed(2)}
+                  {formatCurrency(lastBooking.total)}
                 </p>
               </div>
               <div className="col-span-2 border-t border-slate-800 pt-2.5">
@@ -190,7 +202,7 @@ export default function BookingModal() {
                   {lastBooking.seats.map((s) => (
                     <span
                       key={s.id}
-                      className="rounded-md border border-cyan-400/35 bg-cyan-500/15 px-2 py-0.5 font-mono text-xs font-semibold text-cyan-200"
+                      className="border border-cyan-400/35 bg-cyan-500/15 px-2 py-0.5 text-xs font-semibold text-cyan-200"
                     >
                       {s.label} ({s.tierName})
                     </span>
@@ -203,14 +215,14 @@ export default function BookingModal() {
               <button
                 type="button"
                 onClick={() => downloadTicketText(lastBooking)}
-                className="rounded-xl border border-slate-700 px-4 py-2 text-xs font-medium text-slate-200 transition hover:border-sky-400/50 hover:text-white"
+                className="border border-slate-700 px-4 py-2 text-xs font-medium text-slate-200 transition hover:border-sky-400/50 hover:text-white"
               >
                 Download E-Ticket
               </button>
               <button
                 type="button"
                 onClick={handleClose}
-                className="rounded-xl bg-cyan-400 px-5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-cyan-300"
+                className="bg-cyan-400 px-5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-cyan-300"
               >
                 Back to 3D Hall
               </button>
@@ -220,52 +232,53 @@ export default function BookingModal() {
           <form onSubmit={handleSubmit} className="p-6">
             <div className="flex items-start justify-between">
               <div>
-                <p className="text-[11px] font-semibold tracking-wider text-cyan-400 uppercase">
-                  NeonVerse IMAX Checkout
+                <p className="font-orbitron text-[10px] font-bold tracking-wider text-cyan-400 uppercase">
+                  NEONVERSE Checkout
                 </p>
                 <h2 className="mt-1 text-lg font-bold text-white">
                   {movie.title}
                 </h2>
                 <p className="text-xs text-slate-400">
-                  {movie.format} • Today at {selectedShowtime}
+                  {movie.format} • {dateObj.fullLabel} at {selectedShowtime}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleClose}
-                className="rounded-lg border border-slate-800 px-2.5 py-1 text-xs text-slate-400 transition hover:text-white"
+                className="border border-slate-800 px-2.5 py-1 text-xs text-slate-400 transition hover:text-white"
               >
                 Cancel
               </button>
             </div>
 
-            <div className="mt-4 max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-slate-800 bg-slate-900/60 p-3 nv-scroll">
+            <div className="nv-scroll mt-4 max-h-40 space-y-1.5 overflow-y-auto border border-slate-800 bg-slate-900/60 p-3">
               {seatDetails.map((seat) => (
                 <div
                   key={seat.id}
                   className="flex items-center justify-between text-xs"
                 >
                   <span className="text-slate-200">
-                    <span className="font-mono font-semibold text-cyan-300">
+                    <span className="font-semibold text-cyan-300">
                       {seat.label}
                     </span>{' '}
                     <span className="text-slate-400">• {seat.tierName}</span>
                   </span>
-                  <span className="font-mono text-slate-200">
-                    ${seat.price.toFixed(2)}
+                  <span className="text-slate-200">
+                    {formatCurrency(seat.price)}
                   </span>
                 </div>
               ))}
               <div className="border-t border-slate-800 pt-2 text-xs text-slate-400">
                 <div className="flex justify-between">
-                  <span>Convenience Fee ({seatDetails.length} × ${CONVENIENCE_FEE_PER_SEAT.toFixed(2)})</span>
-                  <span className="font-mono">${fees.toFixed(2)}</span>
+                  <span>
+                    Convenience Fee ({seatDetails.length} ×{' '}
+                    {formatCurrency(CONVENIENCE_FEE_PER_SEAT, false)})
+                  </span>
+                  <span>{formatCurrency(fees)}</span>
                 </div>
                 <div className="mt-1 flex justify-between text-sm font-semibold text-white">
                   <span>Total</span>
-                  <span className="font-mono text-cyan-300">
-                    ${total.toFixed(2)}
-                  </span>
+                  <span className="text-cyan-300">{formatCurrency(total)}</span>
                 </div>
               </div>
             </div>
@@ -285,7 +298,7 @@ export default function BookingModal() {
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   placeholder="Alex Mercer"
-                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                  className="mt-1 w-full border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
                 />
               </div>
               <div>
@@ -302,13 +315,13 @@ export default function BookingModal() {
                   value={customerEmail}
                   onChange={(e) => setCustomerEmail(e.target.value)}
                   placeholder="alex@neonverse.io"
-                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
+                  className="mt-1 w-full border border-slate-700 bg-slate-900/90 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none"
                 />
               </div>
             </div>
 
             {error && (
-              <p className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              <p className="mt-3 border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
                 {error}
               </p>
             )}
@@ -317,16 +330,16 @@ export default function BookingModal() {
               <button
                 type="button"
                 onClick={handleClose}
-                className="rounded-xl border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 transition hover:text-white"
+                className="border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 transition hover:text-white"
               >
                 Back
               </button>
               <button
                 type="submit"
                 disabled={seatDetails.length === 0}
-                className="rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 px-5 py-2 text-xs font-bold text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.45)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+                className="bg-gradient-to-r from-cyan-400 to-sky-400 px-5 py-2 text-xs font-bold text-slate-950 shadow-[0_0_24px_rgba(34,211,238,0.45)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Confirm &amp; Pay ${total.toFixed(2)}
+                Confirm &amp; Pay {formatCurrency(total)}
               </button>
             </div>
           </form>

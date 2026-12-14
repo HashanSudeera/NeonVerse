@@ -12,8 +12,8 @@ function LoadingOverlay() {
 
   return (
     <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#050814]/85 backdrop-blur-md">
-      <div className="flex flex-col items-center gap-4 rounded-2xl border border-sky-400/25 bg-slate-950/80 px-8 py-6 shadow-2xl">
-        <div className="h-10 w-10 animate-spin rounded-full border-2 border-sky-400/20 border-t-cyan-400" />
+      <div className="flex flex-col items-center gap-4 border border-sky-400/25 bg-slate-950/80 px-8 py-6 shadow-2xl">
+        <div className="h-10 w-10 animate-spin border-2 border-sky-400/20 border-t-cyan-400" />
         <div className="text-center">
           <p className="text-sm font-semibold tracking-wide text-slate-100">
             Loading NeonVerse IMAX Hall

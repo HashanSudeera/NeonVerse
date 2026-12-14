@@ -142,6 +142,7 @@ export default function CinemaHall() {
   const lastCenterTriggerRef = useRef(0);
 
   const selectedMovieId = useBookingStore((s) => s.selectedMovieId);
+  const selectedDate = useBookingStore((s) => s.selectedDate);
   const selectedShowtime = useBookingStore((s) => s.selectedShowtime);
   const selectedSeats = useBookingStore((s) => s.selectedSeats);
   const bookedByShowtime = useBookingStore((s) => s.bookedByShowtime);
@@ -163,9 +164,9 @@ export default function CinemaHall() {
   );
 
   const bookedSet = useMemo(() => {
-    const key = getShowtimeKey(selectedMovieId, selectedShowtime);
+    const key = getShowtimeKey(selectedMovieId, selectedDate, selectedShowtime);
     return new Set(bookedByShowtime[key] || []);
-  }, [bookedByShowtime, selectedMovieId, selectedShowtime]);
+  }, [bookedByShowtime, selectedMovieId, selectedDate, selectedShowtime]);
 
   const selectedSet = useMemo(() => new Set(selectedSeats), [selectedSeats]);
 
