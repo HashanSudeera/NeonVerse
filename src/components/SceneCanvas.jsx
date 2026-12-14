@@ -56,9 +56,10 @@ export default function SceneCanvas() {
       >
         <Canvas
           camera={{ position: [0, 8.2, 14.4], fov: 56, near: 0.1, far: 120 }}
-          dpr={[1, 2]}
+          dpr={[1, 1.5]}
           gl={{
             antialias: true,
+            powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.2,
           }}

@@ -1,54 +1,80 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { CameraControls, CameraControlsImpl, useGLTF } from '@react-three/drei';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CAMERA_PRESETS, MOVIES, parseSeatName } from '../data/movies';
 import { getShowtimeKey, useBookingStore } from '../store/useBookingStore';
 
 const MODEL_URL = '/model/neonverse%20hall.glb';
 const SCREEN_TARGET = [0, 5.65, -6.6];
+const SCREEN_ASPECT = 19.4 / 9.6;
 const SLIDE_DURATION_MS = 10000;
 const SLIDE_FADE_MS = 800;
 
-function drawCoverImage(ctx, img, width, height, alpha = 1) {
-  const iw = img.naturalWidth || width;
-  const ih = img.naturalHeight || height;
-  const scale = Math.max(width / iw, height / ih);
-  const drawW = iw * scale;
-  const drawH = ih * scale;
-  const drawX = (width - drawW) / 2;
-  const drawY = (height - drawH) / 2;
-
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.drawImage(img, drawX, drawY, drawW, drawH);
-  ctx.restore();
+function computeCoverScale(imgWidth, imgHeight) {
+  const imgAspect = imgWidth && imgHeight ? imgWidth / imgHeight : SCREEN_ASPECT;
+  if (imgAspect < SCREEN_ASPECT) {
+    return new THREE.Vector2(1, imgAspect / SCREEN_ASPECT);
+  }
+  return new THREE.Vector2(SCREEN_ASPECT / imgAspect, 1);
 }
 
-function drawSlideFrame(ctx, currentImg, prevImg, blend, width, height) {
-  ctx.fillStyle = '#050814';
-  ctx.fillRect(0, 0, width, height);
+function createScreenSlideShaderMaterial(initialTexture, initialScale) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTexA: { value: initialTexture },
+      uTexB: { value: initialTexture },
+      uScaleA: { value: initialScale.clone() },
+      uScaleB: { value: initialScale.clone() },
+      uMix: { value: 1.0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uTexA;
+      uniform sampler2D uTexB;
+      uniform vec2 uScaleA;
+      uniform vec2 uScaleB;
+      uniform float uMix;
+      varying vec2 vUv;
 
-  if (prevImg && blend < 1) {
-    drawCoverImage(ctx, prevImg, width, height, 1);
-    drawCoverImage(ctx, currentImg, width, height, blend);
-  } else {
-    drawCoverImage(ctx, currentImg, width, height, 1);
-  }
+      void main() {
+        vec2 uvA = (vUv - 0.5) * uScaleA + 0.5;
+        vec2 uvB = (vUv - 0.5) * uScaleB + 0.5;
+        vec4 colA = texture2D(uTexA, uvA);
+        vec4 colB = texture2D(uTexB, uvB);
+        vec4 color = mix(colA, colB, uMix);
 
-  // Subtle cinema vignette around screen edges
-  const vignette = ctx.createRadialGradient(
-    width / 2,
-    height / 2,
-    width * 0.34,
-    width / 2,
-    height / 2,
-    width * 0.62,
-  );
-  vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  vignette.addColorStop(1, 'rgba(3, 6, 16, 0.42)');
-  ctx.fillStyle = vignette;
-  ctx.fillRect(0, 0, width, height);
+        float dist = distance(vUv, vec2(0.5));
+        float vig = smoothstep(0.76, 0.34, dist);
+        color.rgb *= mix(0.62, 1.06, vig);
+
+        gl_FragColor = color;
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+    toneMapped: true,
+  });
+}
+
+function createSlideTexture(image) {
+  const texture = new THREE.Texture(image);
+  // glTF uses top-left UV origin (v=0 at top, v=1 at bottom)
+  texture.flipY = false;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 const HALL_BOUNDARY = new THREE.Box3(
@@ -244,32 +270,37 @@ function createScreenPosterTexture(movie, img) {
   return texture;
 }
 
-function applySeatMaterials(seatMap, variants, bookedSet, selectedSet, hoveredSeat) {
+function applySingleSeatMaterial(meshes, seatId, variants, bookedSet, selectedSet, hoveredSeat) {
+  if (!variants || !meshes) return;
+  let stateKey = 'available';
+  if (bookedSet.has(seatId)) {
+    stateKey = 'booked';
+  } else if (selectedSet.has(seatId)) {
+    stateKey = 'selected';
+  } else if (hoveredSeat === seatId) {
+    stateKey = 'hovered';
+  }
+
+  for (const { mesh, matName } of meshes) {
+    if (stateKey === 'available') {
+      mesh.material = mesh.userData.originalMaterial;
+      continue;
+    }
+    const targetVariant = variants[stateKey];
+    if (matName === 'Leather_Charcoal' && targetVariant.leather) {
+      mesh.material = targetVariant.leather;
+    } else if (matName === 'Piping_Stitch' && targetVariant.piping) {
+      mesh.material = targetVariant.piping;
+    } else {
+      mesh.material = mesh.userData.originalMaterial;
+    }
+  }
+}
+
+function applyAllSeatMaterials(seatMap, variants, bookedSet, selectedSet, hoveredSeat) {
   if (!variants) return;
   seatMap.forEach((meshes, seatId) => {
-    let stateKey = 'available';
-    if (bookedSet.has(seatId)) {
-      stateKey = 'booked';
-    } else if (selectedSet.has(seatId)) {
-      stateKey = 'selected';
-    } else if (hoveredSeat === seatId) {
-      stateKey = 'hovered';
-    }
-
-    for (const { mesh, matName } of meshes) {
-      if (stateKey === 'available') {
-        mesh.material = mesh.userData.originalMaterial;
-        continue;
-      }
-      const targetVariant = variants[stateKey];
-      if (matName === 'Leather_Charcoal' && targetVariant.leather) {
-        mesh.material = targetVariant.leather;
-      } else if (matName === 'Piping_Stitch' && targetVariant.piping) {
-        mesh.material = targetVariant.piping;
-      } else {
-        mesh.material = mesh.userData.originalMaterial;
-      }
-    }
+    applySingleSeatMaterial(meshes, seatId, variants, bookedSet, selectedSet, hoveredSeat);
   });
 }
 
@@ -301,16 +332,21 @@ function configureLockedPovControls(controls) {
 
 export default function CinemaHall() {
   const { scene } = useGLTF(MODEL_URL);
+  const gl = useThree((s) => s.gl);
   const controlsRef = useRef(null);
   const seatMeshesRef = useRef(new Map());
   const variantsRef = useRef(null);
   const wasLockedRef = useRef(false);
   const isFirstMountRef = useRef(true);
   const lastCenterTriggerRef = useRef(0);
+  const screenMeshRef = useRef(null);
   const screenMatRef = useRef(null);
   const screenOrigRef = useRef(null);
   const slideshowRef = useRef(null);
   const hallLightMatsRef = useRef(new Map());
+  const prevHoveredRef = useRef(null);
+  const bookedSetRef = useRef(new Set());
+  const selectedSetRef = useRef(new Set());
 
   const selectedMovieId = useBookingStore((s) => s.selectedMovieId);
   const selectedDate = useBookingStore((s) => s.selectedDate);
@@ -355,12 +391,14 @@ export default function CinemaHall() {
         if (obj.material.name === 'IMAX_Curved_Screen_Scope') {
           if (!screenOrigRef.current) {
             screenOrigRef.current = {
+              material: obj.material,
               map: obj.material.map,
               emissiveMap: obj.material.emissiveMap,
               emissive: obj.material.emissive.clone(),
               emissiveIntensity: 1.35,
             };
           }
+          screenMeshRef.current = obj;
           screenMatRef.current = obj.material;
           obj.material.emissiveIntensity = 1.35;
         }
@@ -427,17 +465,21 @@ export default function CinemaHall() {
     };
   }, [scene, registerSeats]);
 
-  // Update 3D IMAX Screen texture: 10s slideshow when screenSlides exist, poster fallback, or GLB default
+  // Update 3D IMAX Screen texture: zero-lag GPU ShaderMaterial 10s slideshow, poster fallback, or GLB default
   useEffect(() => {
+    const screenMesh = screenMeshRef.current;
     const mat = screenMatRef.current;
     const orig = screenOrigRef.current;
-    if (!mat || !orig) return undefined;
+    if (!screenMesh || !mat || !orig) return undefined;
 
     let cancelled = false;
     let generatedTexture = null;
+    let slideShaderMat = null;
     let intervalId = null;
+    const slideEntries = [];
 
     const restoreDefaultScreen = () => {
+      screenMesh.material = orig.material;
       mat.map = orig.map;
       mat.emissiveMap = orig.emissiveMap;
       mat.emissive.copy(orig.emissive);
@@ -446,58 +488,64 @@ export default function CinemaHall() {
     };
 
     if (activeMovie.screenSlides && activeMovie.screenSlides.length > 0) {
-      const width = 2048;
-      const height = 1024;
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
+      const totalSlides = activeMovie.screenSlides.length;
+      slideEntries.length = totalSlides;
+      slideEntries.fill(null);
 
-      generatedTexture = new THREE.CanvasTexture(canvas);
-      // glTF uses top-left UV origin (v=0 at top, v=1 at bottom)
-      generatedTexture.flipY = false;
-      generatedTexture.colorSpace = THREE.SRGBColorSpace;
-      generatedTexture.anisotropy = 8;
-
-      const loadedSlides = new Array(activeMovie.screenSlides.length).fill(null);
       const state = {
-        ctx,
-        width,
-        height,
-        texture: generatedTexture,
-        slides: loadedSlides,
+        shaderMat: null,
+        slides: slideEntries,
         currentIndex: 0,
-        prevIndex: 0,
         fadeStart: 0,
         fading: false,
-        attached: false,
       };
       slideshowRef.current = state;
 
       activeMovie.screenSlides.forEach((src, index) => {
         const img = new Image();
         img.crossOrigin = 'anonymous';
-        img.onload = () => {
-          if (cancelled) return;
-          loadedSlides[index] = img;
+        img.src = src;
 
-          if (!state.attached && index === 0) {
-            state.attached = true;
-            drawSlideFrame(ctx, img, null, 1, width, height);
-            generatedTexture.needsUpdate = true;
-            mat.map = generatedTexture;
-            mat.emissiveMap = generatedTexture;
-            mat.emissive.set('#ffffff');
-            mat.emissiveIntensity = 1.05;
-            mat.needsUpdate = true;
+        const prepareSlide = async () => {
+          try {
+            if (img.decode) {
+              await img.decode();
+            } else {
+              await new Promise((resolve, reject) => {
+                img.onload = resolve;
+                img.onerror = reject;
+              });
+            }
+          } catch {
+            return;
+          }
+          if (cancelled) return;
+
+          const tex = createSlideTexture(img);
+          const scale = computeCoverScale(img.naturalWidth, img.naturalHeight);
+          // Pre-upload texture to GPU VRAM on load so slide transitions do 0 texture uploads
+          gl.initTexture(tex);
+          slideEntries[index] = { tex, scale };
+
+          if (!state.shaderMat && index === 0) {
+            slideShaderMat = createScreenSlideShaderMaterial(tex, scale);
+            state.shaderMat = slideShaderMat;
+            screenMesh.material = slideShaderMat;
 
             intervalId = window.setInterval(() => {
-              if (cancelled) return;
-              const total = loadedSlides.length;
-              for (let offset = 1; offset <= total; offset += 1) {
-                const candidate = (state.currentIndex + offset) % total;
-                if (loadedSlides[candidate] && candidate !== state.currentIndex) {
-                  state.prevIndex = state.currentIndex;
+              if (cancelled || !state.shaderMat) return;
+              for (let offset = 1; offset <= totalSlides; offset += 1) {
+                const candidate = (state.currentIndex + offset) % totalSlides;
+                if (slideEntries[candidate] && candidate !== state.currentIndex) {
+                  const prevEntry = slideEntries[state.currentIndex];
+                  const nextEntry = slideEntries[candidate];
+                  if (prevEntry) {
+                    state.shaderMat.uniforms.uTexA.value = prevEntry.tex;
+                    state.shaderMat.uniforms.uScaleA.value.copy(prevEntry.scale);
+                  }
+                  state.shaderMat.uniforms.uTexB.value = nextEntry.tex;
+                  state.shaderMat.uniforms.uScaleB.value.copy(nextEntry.scale);
+                  state.shaderMat.uniforms.uMix.value = 0;
                   state.currentIndex = candidate;
                   state.fadeStart = performance.now();
                   state.fading = true;
@@ -507,7 +555,8 @@ export default function CinemaHall() {
             }, SLIDE_DURATION_MS);
           }
         };
-        img.src = src;
+
+        prepareSlide();
       });
 
       return () => {
@@ -515,7 +564,8 @@ export default function CinemaHall() {
         if (intervalId !== null) window.clearInterval(intervalId);
         slideshowRef.current = null;
         restoreDefaultScreen();
-        generatedTexture?.dispose();
+        slideShaderMat?.dispose();
+        slideEntries.forEach((entry) => entry?.tex?.dispose());
       };
     }
 
@@ -552,22 +602,16 @@ export default function CinemaHall() {
         generatedTexture.dispose();
       }
     };
-  }, [activeMovie]);
+  }, [activeMovie, gl]);
 
-  // Smooth crossfade updates during the 800ms slide transition window
+  // Smooth GPU-only crossfade updates (changes a single float uniform; 0 texture uploads)
   useFrame(() => {
     const s = slideshowRef.current;
-    if (!s || !s.fading) return;
-    const currentImg = s.slides[s.currentIndex];
-    const prevImg = s.slides[s.prevIndex];
-    if (!currentImg) {
-      s.fading = false;
-      return;
-    }
-    const progress = Math.min(1, (performance.now() - s.fadeStart) / SLIDE_FADE_MS);
-    drawSlideFrame(s.ctx, currentImg, prevImg, progress, s.width, s.height);
-    s.texture.needsUpdate = true;
-    if (progress >= 1) {
+    if (!s || !s.fading || !s.shaderMat) return;
+    const t = Math.min(1, (performance.now() - s.fadeStart) / SLIDE_FADE_MS);
+    const eased = t * t * (3 - 2 * t);
+    s.shaderMat.uniforms.uMix.value = eased;
+    if (t >= 1) {
       s.fading = false;
     }
   });
@@ -596,16 +640,44 @@ export default function CinemaHall() {
     });
   }, [activeMovie]);
 
-  // Apply visual material state to every seat without mutating shared GLB materials
+  // Apply booked/selected materials across seats when selection/booking changes
   useEffect(() => {
-    applySeatMaterials(
+    bookedSetRef.current = bookedSet;
+    selectedSetRef.current = selectedSet;
+    applyAllSeatMaterials(
       seatMeshesRef.current,
       variantsRef.current,
       bookedSet,
       selectedSet,
-      hoveredSeat,
+      prevHoveredRef.current,
     );
-  }, [bookedSet, selectedSet, hoveredSeat]);
+  }, [bookedSet, selectedSet]);
+
+  // Incremental hover update: touch only the 2 seats whose hover state changed
+  useEffect(() => {
+    const prevId = prevHoveredRef.current;
+    prevHoveredRef.current = hoveredSeat;
+    if (prevId) {
+      applySingleSeatMaterial(
+        seatMeshesRef.current.get(prevId),
+        prevId,
+        variantsRef.current,
+        bookedSetRef.current,
+        selectedSetRef.current,
+        hoveredSeat,
+      );
+    }
+    if (hoveredSeat && hoveredSeat !== prevId) {
+      applySingleSeatMaterial(
+        seatMeshesRef.current.get(hoveredSeat),
+        hoveredSeat,
+        variantsRef.current,
+        bookedSetRef.current,
+        selectedSetRef.current,
+        hoveredSeat,
+      );
+    }
+  }, [hoveredSeat]);
 
   // Update pointer cursor cleanly on hover
   useEffect(() => {
@@ -832,20 +904,13 @@ export default function CinemaHall() {
         decay={1.4}
       />
 
-      {/* Overhead Auditorium Downlights */}
+      {/* Overhead Auditorium Downlights (2 balanced point lights for lean shader passes) */}
       <pointLight
-        position={[-5.4, 10.2, 4.2]}
+        position={[0, 10.2, 4.2]}
         color={theme?.downlightColor ?? '#dbeafe'}
-        intensity={theme?.downlightIntensity ?? 15}
-        distance={22}
-        decay={1.6}
-      />
-      <pointLight
-        position={[5.4, 10.2, 4.2]}
-        color={theme?.downlightColor ?? '#dbeafe'}
-        intensity={theme?.downlightIntensity ?? 15}
-        distance={22}
-        decay={1.6}
+        intensity={(theme?.downlightIntensity ?? 15) * 1.45}
+        distance={26}
+        decay={1.5}
       />
       <pointLight
         position={[0, 10.2, 11.4]}
