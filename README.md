@@ -1,8 +1,3 @@
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@600&display=swap');
-.neon-title { font-family: 'Orbitron', sans-serif; color: #00d2ff; }
-</style>
-
 # <span class="neon-title">NEONVERSE</span>
 
 [![React](https://img.shields.io/badge/React-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
